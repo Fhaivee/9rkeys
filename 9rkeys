@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+# EXSALA HERMES MOD · powered by Gienetic
+"""9router per-key usage monitor. Read-only on ~/.9router/db/data.sqlite.
+
+  9rkeys                 # last 7 days per key
+  9rkeys -d 1            # today only
+  9rkeys -d 30 --models  # + top models per key
+  9rkeys --json          # machine output
+"""
+import argparse, json, os, sqlite3, sys
+from datetime import datetime, timedelta, timezone
+
+DB = os.path.expanduser("~/.9router/db/data.sqlite")
+OK = ("ok", "success")
+
+
+def con():
+    c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=5)
+    c.row_factory = sqlite3.Row
+    return c
+
+
+def iso(days_ago):
+    t = datetime.now(timezone.utc) - timedelta(days=days_ago)
+    return t.strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def rows(c, since):
+    # ponytail: scans usageHistory (36k rows, indexed on timestamp); swap to
+    # usageDaily rollups if the table grows past ~1M and queries get slow.
+    return c.execute(
+        """select h.apiKey k, count(*) req,
+                  sum(h.promptTokens) pin, sum(h.completionTokens) pout,
+                  coalesce(sum(h.cost),0) cost, max(h.timestamp) last,
+                  sum(case when h.status not in ('ok','success') then 1 else 0 end) err
+             from usageHistory h where h.timestamp >= ? group by h.apiKey""",
+        (since,),
+    ).fetchall()
+
+
+def models(c, since, limit=3):
+    out = {}
+    for r in c.execute(
+        """select apiKey k, model, count(*) n, coalesce(sum(cost),0) cost
+             from usageHistory where timestamp >= ? group by apiKey, model
+             order by n desc""",
+        (since,),
+    ):
+        out.setdefault(r["k"], []).append((r["model"], r["n"], r["cost"]))
+    return {k: v[:limit] for k, v in out.items()}
+
+
+def keys(c):
+    return {r["key"]: dict(name=r["name"] or "?", active=r["isActive"],
+                           allow=json.loads(r["accessAllow"] or "[]"),
+                           restricted=r["accessRestricted"])
+            for r in c.execute("select * from apiKeys")}
+
+
+def h(n):
+    n = float(n or 0)
+    for u in ("", "K", "M", "B"):
+        if abs(n) < 1000:
+            return f"{n:,.0f}{u}" if u == "" else f"{n:,.1f}{u}"
+        n /= 1000
+    return f"{n:.1f}T"
+
+
+def ago(ts):
+    if not ts:
+        return "never"
+    d = datetime.fromisoformat(ts.replace("Z", "+00:00")) - datetime.now(timezone.utc)
+    s = -d.total_seconds()
+    for unit, w in (("d", 86400), ("h", 3600), ("m", 60)):
+        if s >= w:
+            return f"{int(s // w)}{unit} ago"
+    return "just now"
+
+
+def mask(k):
+    return k if len(k) < 14 else f"{k[:6]}...{k[-4:]}"
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("-d", "--days", type=float, default=7)
+    ap.add_argument("--models", action="store_true")
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args()
+
+    c = con()
+    since = iso(a.days)
+    per_key = {r["k"]: r for r in rows(c, since)}
+    meta = keys(c)
+    tot = sum((r["cost"] or 0) for r in per_key.values()) or 1
+
+    out = []
+    for k, m in meta.items():
+        r = per_key.get(k)
+        out.append(dict(
+            key=k, name=m["name"], active=bool(m["active"]), allow=m["allow"],
+            restricted=bool(m["restricted"]),
+            requests=(r["req"] if r else 0),
+            prompt_tokens=int(r["pin"] or 0) if r else 0,
+            completion_tokens=int(r["pout"] or 0) if r else 0,
+            cost=round((r["cost"] or 0) if r else 0, 6),
+            errors=(r["err"] if r else 0),
+            last_seen=(r["last"] if r else None),
+            share=round(100 * ((r["cost"] or 0) if r else 0) / tot, 1),
+            models=[],
+        ))
+    if a.models:
+        mm = models(c, since)
+        for o in out:
+            o["models"] = [{"model": x, "requests": n, "cost": round(cst, 6)}
+                           for x, n, cst in mm.get(o["key"], [])]
+    out.sort(key=lambda x: -x["cost"])
+
+    if a.json:
+        print(json.dumps({"since": since, "days": a.days,
+                          "total_cost": round(tot, 6), "keys": out}, indent=2))
+        return
+
+    print(f"\n9router per-key usage · last {a.days:g}d · total cost ${tot:.4f}\n")
+    print(f"{'key':<16}{'name':<18}{'req':>7}{'in':>10}{'out':>9}{'cost':>10}{'share':>7}  {'last':<10}")
+    print("-" * 90)
+    for o in out:
+        name = o["name"][:15] + ("*" if o["restricted"] else "") + ("" if o["active"] else " (off)")
+        print(f"{mask(o['key']):<16}{name:<18}{o['requests']:>7}{h(o['prompt_tokens']):>10}"
+              f"{h(o['completion_tokens']):>9}{o['cost']:>10.4f}{o['share']:>6.1f}%  {ago(o['last_seen']):<10}")
+    if a.models:
+        print()
+        for o in out:
+            if o["models"]:
+                print(f"  {o['name']}: " + ", ".join(
+                    f"{x['model']} ×{x['requests']}" for x in o["models"]))
+    print()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

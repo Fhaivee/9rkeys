@@ -1,23 +1,42 @@
 # 9rkeys — 9router per-key usage monitor
 
-Read-only monitoring on top of 9router's own SQLite DB. No changes to 9router,
-no new deps (stdlib only).
+Read-only monitoring on top of [9router](https://9router.com)'s own SQLite DB.
+It answers one question: **which API key is spending my credits, and on what.**
+
+No dependencies (Python stdlib + browser-native only), no schema changes, no writes
+to 9router's database — it opens `data.sqlite` with `?mode=ro`.
+
+**Live demo:** https://fhaivee.github.io/9rkeys/ — served from the exported snapshot
+in `docs/`, so the chart, table, tooltips and both themes work in the browser.
 
 | piece | path | what it does |
 |---|---|---|
-| CLI | `~/.local/bin/9rkeys` | per-key table in the terminal |
-| web | `~/.config/9rkeys/server.py` | dashboard, `http://100.96.145.37:9200` (tailnet only) |
-| recap | `~/.config/9rkeys/recap.py` | WhatsApp digest + budget alerts |
-| service | `9rkeys-web.service` (user unit) | keeps the web up, enabled |
-| cron | `/etc/cron.d/9rkeys` | daily recap 08:00 WIB, guard every 2h |
+| CLI | `9rkeys` | per-key table in the terminal |
+| web | `server.py` | dashboard on `:9200`, auto-refresh 60s |
+| recap | `recap.py` | WhatsApp digest + per-key budget alerts |
+| guard | `scripts/check-page.py` | validates the page (size, tags, no external URLs, JS parses) |
 
-Data source: `~/.9router/db/data.sqlite`
-- `usageHistory` — one row per request, has `apiKey` (masked), provider, model, tokens, cost
-- `usageDaily` — per-day rollup with `byApiKey` breakdown (used for the charts)
-- `apiKeys` — names, `isActive`, `accessRestricted` + `accessAllow` (model whitelist)
+Data source: `~/.9router/db/data.sqlite`, opened read-only.
 
-The 9router HTTP API (`/api/usage`, `/api/keys`) answers 401 to an sk- key, so the
-DB is the only reliable read path. Open it with `?mode=ro` — never write.
+| table | gives |
+|---|---|
+| `usageHistory` | one row per request: masked `apiKey`, provider, model, tokens, cost, status |
+| `usageDaily` | per-day rollup with a `byApiKey` breakdown (used for the charts) |
+| `apiKeys` | names, `isActive`, `accessRestricted` + `accessAllow` (model whitelist) |
+
+9router's HTTP API (`/api/usage`, `/api/keys`) answers 401 to an `sk-` key, so the
+DB is the only reliable read path.
+
+## Install
+
+```bash
+cp config.example.json config.json     # your own owner chat id + dashboard url
+cp 9rkeys ~/.local/bin/                # CLI
+systemctl --user enable --now 9rkeys-web.service
+```
+
+`config.json` is git-ignored: it holds your own WhatsApp chat id, which has no
+business in a public repo. `config.example.json` shows the shape.
 
 ## CLI
 
@@ -34,46 +53,53 @@ DB is the only reliable read path. Open it with `?mode=ro` — never write.
 
 ```bash
 systemctl --user status 9rkeys-web
-curl -s "http://100.96.145.37:9200/api/data?d=7" | jq .totals
+curl -s "http://127.0.0.1:9200/api/data?d=7" | jq .totals
 ```
 
-Bound to the Tailscale IP only — the tailnet is the perimeter, no auth layer.
-If it ever needs to be public, put Cloudflare + a token check in front first.
-Auto-refreshes every 60s. Click a row to expand top models + 14-day cost spark.
+Bound to the Tailscale IP only — the tailnet is the perimeter, no auth layer. If it
+ever needs to be public, put Cloudflare + a token check in front first.
 
 API: `/api/data?d=<days>` (1/7/30/90), `/api/health`.
+
+- Range pills 24h / 7d / 30d / 90d; every window reconciles with the KPI totals
+- Click a row (or Enter/Space on it) to expand top models + a 14-day sparkline
+- Light and dark themes; `prefers-reduced-motion`, `-transparency` and `-contrast`
+  are all honoured
+- Charts carry `role="img"` with a summary label; every bar has its own `aria-label`
+- The page is one file (`page.html`) served from disk per request, so a CSS/JS edit
+  needs no restart. `scripts/check-page.py` guards it.
 
 ## WhatsApp recap
 
 ```bash
-~/.config/9rkeys/recap.py --dry          # print the digest
-~/.config/9rkeys/recap.py               # send it now
-~/.config/9rkeys/recap.py --alerts --dry # budget check only
+recap.py --dry           # print the digest
+recap.py                 # send it now
+recap.py --alerts --dry  # budget check only
 ```
 
-- `config.json` — `owner` (chatId), `alert_usd_per_day` (default 0.25), `dashboard` url
-- `wa.token` — Bearer token for the bridge at `127.0.0.1:3095`
+- `config.json` — `owner` (chat id), `alert_usd_per_day`, `dashboard` url
+- `wa.token` — Bearer token for the WhatsApp bridge at `127.0.0.1:3095`
   (lives in the bridge process env: `tr '\0' '\n' < /proc/<pid>/environ`)
-- `alert-state.json` — names already alerted today, so the guard pings once per key per day
+- `alert-state.json` — names already alerted today, so the guard pings once per key
 
-The guard only covers **today's** spend per key (cheap query, no LLM involved).
-An alerted key is silenced until local midnight.
+The guard only covers **today's** spend per key and stays silent unless a key
+crosses `alert_usd_per_day`. The daily digest goes out at 08:00 WIB.
 
 ## Changing the limits
 
 ```bash
-# per-key daily budget ping
-$EDITOR ~/.config/9rkeys/config.json     # alert_usd_per_day
-
-# recap hour / guard cadence (server TZ is UTC; WIB = UTC+7)
-sudo $EDITOR /etc/cron.d/9rkeys
+$EDITOR config.json                  # alert_usd_per_day
+sudo $EDITOR /etc/cron.d/9rkeys      # recap hour / guard cadence (server TZ is UTC)
 ```
 
-## Known limits (ponytail)
+## Known limits
 
-- No hard quota enforcement. 9router has no per-key budget field, so this watches
-  and warns; it does not block. A 402-returning proxy in front of :20128 would,
-  if it's ever needed.
-- Storage accounting: `usageHistory` keeps everything (36k rows after ~5 months).
-  Swap the CLI/`payload()` to read only `usageDaily` past ~1M rows.
+- **It watches, it does not block.** 9router has no per-key budget field, so this
+  warns; enforcing would need a proxy returning 402 in front of `:20128`.
+- `usageHistory` grows forever (~36k rows after 5 months). Past ~1M rows, switch
+  the CLI and `payload()` to read only `usageDaily`.
 - Key names come from `apiKeys.name`; the masked key joins on the DB string.
+
+## License
+
+MIT

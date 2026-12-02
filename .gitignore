@@ -2,3 +2,5 @@ __pycache__/
 *.log
 wa.token
 alert-state.json
+config.json
+.superpowers/

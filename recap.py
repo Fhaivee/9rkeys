@@ -26,7 +26,8 @@ BRIDGE = "http://127.0.0.1:3095/send"
 def cfg():
     with open(CFG) as f:
         c = json.load(f)
-    c.setdefault("owner", "6285147161719@s.whatsapp.net")
+    # the real chat id lives in local config only; WA_OWNER lets CI/deploy override
+    c.setdefault("owner", os.environ.get("WA_OWNER", "628XXXXXXXXXX@s.whatsapp.net"))
     c.setdefault("alert_usd_per_day", 0.25)
     c.setdefault("dashboard", "")
     return c

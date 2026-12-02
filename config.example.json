@@ -1,0 +1,5 @@
+{
+  "owner": "628XXXXXXXXXX@s.whatsapp.net",
+  "alert_usd_per_day": 0.25,
+  "dashboard": "http://<tailscale-ip>:9200"
+}

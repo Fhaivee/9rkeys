@@ -144,6 +144,7 @@ b.c{color:var(--accent)} b.w{color:var(--warn)}
 </div><script>
 const $=s=>document.querySelector(s);
 let d=7, open=new Set(), DAYS=[];
+const DEMO=x=>new URL('demo-'+x+'.json',location.href).href;
 const tip=document.createElement('div');tip.className='tip';tip.hidden=true;document.body.appendChild(tip);
 const h=n=>{n=+n||0;const u=['','K','M','B','T'];let i=0;while(Math.abs(n)>=1000&&i<4){n/=1000;i++}
   return (i?n.toFixed(1):Math.round(n).toLocaleString())+u[i]};
@@ -237,7 +238,10 @@ function patchDetail(k,tr){
 const esc=s=>String(s).replace(/[&<>\"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[c]));
 let lastVals=null;
 async function load(){
-  const r=await fetch('/api/data?d='+d); const j=await r.json();
+  // live server first; on a static host (GitHub Pages) fall back to the exported snapshot
+  let j;
+  try { const r=await fetch('/api/data?d='+d); if(!r.ok) throw 0; j=await r.json(); }
+  catch(e){ j=await (await fetch(DEMO(d))).json(); }
   if(j.error){$('#body').innerHTML=`<tr><td colspan=7 class=empty>${esc(j.error)}</td></tr>`;return}
   const t=j.totals; DAYS=j.days;
   $('#meta').textContent=`last ${j.period}d · updated ${new Date(j.generated).toLocaleTimeString()} · auto-refresh 60s`;
@@ -304,5 +308,7 @@ const unpress=()=>document.querySelectorAll('.press').forEach(x=>x.classList.rem
 document.addEventListener('pointerup',unpress);
 document.addEventListener('pointercancel',unpress);
 document.addEventListener('pointerleave',unpress,true);
-load(); setInterval(load,60000); addEventListener('resize',load);
+load();
+if(!/^(localhost|127\.|100\.)/.test(location.hostname) && location.hostname.includes('github.io')){}else{setInterval(load,60000)}
+addEventListener('resize',load);
 </script></body></html>
