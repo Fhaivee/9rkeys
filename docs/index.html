@@ -27,10 +27,11 @@ h1{font-size:20px;line-height:1.2;margin:0;font-weight:600;letter-spacing:-.015e
 #chart .gl{stroke:var(--border);stroke-width:1;stroke-dasharray:2 3;opacity:.55}
 #chart .tr{fill:var(--track);opacity:.4}
 #chart .xl.tod{fill:var(--accent);font-weight:600}
-.tip{position:fixed;z-index:60;pointer-events:none;background:var(--surface);color:var(--fg);border:1px solid var(--border);border-radius:var(--r-sm);padding:4px var(--s2);font-size:12px;box-shadow:var(--e2);white-space:nowrap}
+.tip{position:fixed;z-index:60;pointer-events:none;display:none;background:var(--surface);color:var(--fg);border:1px solid var(--border);border-radius:var(--r-sm);padding:4px var(--s2);font-size:12px;box-shadow:var(--e2);white-space:nowrap}
 .tip[hidden]{display:none}
+.tip.show{display:block}
 table{width:100%;border-collapse:collapse;border:1px solid var(--border);background:var(--surface);border-radius:var(--r-lg);overflow:hidden;box-shadow:var(--e1)}
-th{text-align:left;font-size:11px;line-height:1.2;color:var(--muted);font-weight:500;text-transform:uppercase;letter-spacing:.05em;padding:var(--s3) var(--s3);border-bottom:1px solid var(--border);background:var(--surface-2)}
+th{text-align:left;font-size:11px;line-height:1.2;color:color-mix(in srgb,var(--fg) 72%,var(--surface-2));font-weight:500;text-transform:uppercase;letter-spacing:.05em;padding:var(--s3) var(--s3);border-bottom:1px solid var(--border);background:var(--surface-2)}
 th.r,td.r{text-align:right}
 td{padding:var(--s3);border-bottom:1px solid var(--border);vertical-align:middle;font-size:13px;line-height:1.45}
 td.num{line-height:1.3}
@@ -292,9 +293,9 @@ document.addEventListener('keydown',e=>{
   if(e.target.closest&&e.target.closest('tr.key')&&(e.key==='Enter'||e.key===' ')){e.preventDefault();toggle(e.target.closest('tr.key'))}});
 addEventListener('mousemove',e=>{
   const r=e.target.closest&&e.target.closest('rect.b[aria-label]');
-  if(!r){if(!tip.hidden)tip.hidden=true;return}
+  if(!r){if(!tip.hidden){tip.hidden=true;tip.classList.remove('show')}return}
   tip.textContent=r.getAttribute('aria-label');
-  tip.hidden=false;
+  tip.hidden=false;tip.classList.add('show');
   const b=r.getBoundingClientRect(),tw=tip.offsetWidth,th=tip.offsetHeight;
   let x=b.left+b.width/2-tw/2,y=b.top-th-6;
   if(y<6)y=b.bottom+6;
