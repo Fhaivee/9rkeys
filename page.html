@@ -19,10 +19,16 @@ h1{font-size:20px;line-height:1.2;margin:0;font-weight:600;letter-spacing:-.015e
 .card .val{font-size:28px;line-height:1.05;font-weight:600;margin-top:var(--s2);letter-spacing:-.02em}
 .chart{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);padding:var(--s4) var(--s4) var(--s3);margin-bottom:var(--s5);box-shadow:var(--e1)}
 .chart h2{font-size:11px;line-height:1.2;color:var(--muted);margin:0 0 var(--s3);font-weight:500;text-transform:uppercase;letter-spacing:.05em}
-#chart .b,.spark .b{fill:var(--accent)}
+#chart .b,.spark .b{fill:var(--accent);transition:fill .12s}
 #chart .b.z,.spark .b.z{fill:var(--track)}
+#chart .b:hover,.spark .b:hover{fill:color-mix(in srgb,var(--accent) 55%,white)}
 #chart text,.spark text{fill:var(--muted)}
-#chart .ln{fill:var(--border)}
+#chart .ln{stroke:var(--border);fill:none}
+#chart .gl{stroke:var(--border);stroke-width:1;stroke-dasharray:2 3;opacity:.55}
+#chart .tr{fill:var(--track);opacity:.4}
+#chart .xl.tod{fill:var(--accent);font-weight:600}
+.tip{position:fixed;z-index:60;pointer-events:none;background:var(--surface);color:var(--fg);border:1px solid var(--border);border-radius:var(--r-sm);padding:4px var(--s2);font-size:12px;box-shadow:var(--e2);white-space:nowrap}
+.tip[hidden]{display:none}
 table{width:100%;border-collapse:collapse;border:1px solid var(--border);background:var(--surface);border-radius:var(--r-lg);overflow:hidden;box-shadow:var(--e1)}
 th{text-align:left;font-size:11px;line-height:1.2;color:var(--muted);font-weight:500;text-transform:uppercase;letter-spacing:.05em;padding:var(--s3) var(--s3);border-bottom:1px solid var(--border);background:var(--surface-2)}
 th.r,td.r{text-align:right}
@@ -43,7 +49,7 @@ tr.key:hover td{background:color-mix(in srgb,var(--fg) 4%,var(--surface))}
 .tk{margin-top:8px}
 .num{font-variant-numeric:tabular-nums}
 .barcell{width:26%;min-width:130px}
-.track{height:6px;background:var(--track);border-radius:3px;overflow:hidden}
+.track{height:6px;background:var(--track);border-radius:3px;overflow:hidden;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--border) 70%,transparent)}
 .bar{height:100%;background:var(--accent);border-radius:3px}
 .share{font-size:11px;line-height:1.2;color:var(--muted);margin-top:var(--s1);font-variant-numeric:tabular-nums}
 .spark{display:block}
@@ -69,10 +75,12 @@ tr.key:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
  .barcell{width:auto;min-width:88px}td{padding:10px var(--s2)}th{padding:10px var(--s2)}
  .card{padding:var(--s3)}.card .val{font-size:19px}}
 .inner h3{font-size:11px;line-height:1.2;color:var(--muted);margin:0 0 var(--s2);text-transform:uppercase;letter-spacing:.05em;font-weight:500}
-.mrow{display:flex;justify-content:space-between;gap:var(--s3);padding:var(--s1) 0;border-bottom:1px solid color-mix(in srgb,var(--border) 60%,transparent);font-size:12.5px;line-height:1.45}
+.mrow{display:grid;grid-template-columns:1fr 56px auto;gap:var(--s2);align-items:center;padding:var(--s1) 0;border-bottom:1px solid color-mix(in srgb,var(--border) 60%,transparent);font-size:12.5px;line-height:1.45}
 .mrow:last-child{border:0}
 .mrow .mm{color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mrow .mv{color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.mrow .mv{color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums;text-align:right}
+.mb{flex:0 0 56px;height:4px;background:var(--track);border-radius:2px;overflow:hidden}
+.mb>i{display:block;height:100%;background:var(--accent);border-radius:2px}
 .empty{color:var(--muted);padding:var(--s7);text-align:center}
 .tbl{overflow-x:auto;border-radius:var(--r-lg)}
 @media(min-width:641px){table{min-width:640px}}
@@ -99,33 +107,45 @@ b.c{color:var(--accent)} b.w{color:var(--warn)}
 </div><script>
 const $=s=>document.querySelector(s);
 let d=7, open=new Set(), DAYS=[];
+const tip=document.createElement('div');tip.className='tip';tip.hidden=true;document.body.appendChild(tip);
 const h=n=>{n=+n||0;const u=['','K','M','B','T'];let i=0;while(Math.abs(n)>=1000&&i<4){n/=1000;i++}
   return (i?n.toFixed(1):Math.round(n).toLocaleString())+u[i]};
 const ago=t=>{if(!t)return '—';const s=(Date.now()-Date.parse(t))/1000;
   for(const [w,l] of [[86400,'d'],[3600,'h'],[60,'m']]) if(s>=w) return Math.floor(s/w)+l+' ago';
   return 'just now'};
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const f$=n=>n>=1000?'$'+Math.round(n).toLocaleString():'$'+n.toFixed(2);
+const pdate=l=>{if(!l||typeof l!=='string')return '—';const[,mm,dd]=l.split('-');return dd+' '+MON[+mm-1]};
+const peak=(v,l)=>{const i=v.indexOf(Math.max(...v));return i<0?(l[l.length-1]||''):l[i]};
 function spark(vals,w=110,ht=26,labels){
   if(!vals.length) return '';
   const mx=Math.max(...vals,1e-9), st=Math.max(1,Math.floor(w/vals.length)), lh=labels?14:0;
-  const bars=vals.map((v,i)=>{
-    const bh=Math.max(v>0?1.5:0,v/mx*ht);
-    return `<rect class="b${v>0?'':' z'}" x=${i*st} y=${ht-bh} width=${Math.max(1,st-1)} height=${bh} rx=1><title>${labels?labels[i]+': $'+v.toFixed(4):''}</title></rect>`}).join('');
+  const bars=vals.map((v,i)=>{const bh=Math.max(v>0?1.5:1,v/mx*ht);
+    return `<rect class="b${v>0?'':' z'}" x=${i*st} y=${ht-bh} width=${Math.max(1,st-1)} height=${bh} rx=1${labels?` aria-label="${labels[i]} · $${v.toFixed(4)}"`:''} />`}).join('');
   const first=labels?`<text x=0 y=${ht+lh-2} font-size=9>${labels[0].slice(5)}</text>`:'';
   const last=labels?`<text x=${w} y=${ht+lh-2} font-size=9 text-anchor=end>${labels[labels.length-1].slice(5)}</text>`:'';
   const ymax=`<text x=0 y=8 font-size=9>$${mx.toFixed(2)}</text>`;
-  return `<svg class=spark width=${w} height=${ht+lh}>${bars}${ymax}${first}${last}</svg>`}
-function chart(vals,labels){
-  const w=$('#chart').clientWidth||600, ht=118, mx=Math.max(...vals,1e-9), base=ht-16;
+  const al=labels?` aria-label="Cost per day, last ${vals.length} days, peak $${mx.toFixed(2)} on ${pdate(peak(vals,labels))}"`:'';
+  return `<svg class=spark width=${w} height=${ht+lh} role=img${al}>${bars}${ymax}${first}${last}</svg>`}
+function chart(vals,labels,reqs){
+  const w=$('#chart').clientWidth||600, ht=132, mx=Math.max(...vals,1e-9), x0=38, base=ht-18, ph=base-14;
   if(!vals.length) return '<div class=empty>no data</div>';
-  const step=Math.max(w/vals.length,16), bw=Math.min(step-4,42);
-  const bars=vals.map((v,i)=>{const bh=Math.max(v>0?2:0,v/mx*(base-16));
-    return `<rect class="b${v>0?'':' z'}" x=${i*step+2} y=${base-bh} width=${bw} height=${bh} rx=2><title>${labels[i]}: $${v.toFixed(4)}</title></rect>`}).join('');
-  const every=Math.ceil(labels.length/8);
-  const xs=labels.map((l,i)=>i%every===0?`<text x=${i*step+2} y=${ht-3} font-size=9>${l.slice(5)}</text>`:'').join('');
-  const top=`<text x=0 y=9 font-size=9>$${mx.toFixed(2)}</text>`
-    +`<text x=0 y=${base-3} font-size=9>$0</text>`;
-  const line=`<rect class=ln x=0 y=${base} width=${w} height=1 />`;
-  return `<svg width="100%" height=${ht} viewBox="0 0 ${w} ${ht}">${line}${bars}${xs}${top}</svg>`;
+  const step=Math.max((w-x0)/vals.length,4), bw=Math.min(step-2,42), today=new Date().toISOString().slice(0,10);
+  const bars=vals.map((v,i)=>{const x=x0+i*step+2, bh=Math.max(v>0?2:0,v/mx*ph);
+    const trk=`<rect class="tr" x=${x} y=${base-ph} width=${bw} height=${ph} rx=2 />`;
+    const bar=`<rect class="b${v>0?'':' z'}" x=${x} y=${base-bh} width=${bw} height=${bh} rx=2 aria-label="${labels[i]} · $${v.toFixed(4)} · ${reqs[i]||0} requests" />`;
+    return trk+bar}).join('');
+  const gl=[.5,1].map(p=>`<line class="gl" x1=${x0} y1=${base-p*ph} x2=${w} y2=${base-p*ph} />`).join('');
+  const tk=[0,.5,1].map(p=>`<text class="yt" x=${x0-4} y=${base-p*ph+3} text-anchor=end font-size=9>${f$(mx*p)}</text>`).join('');
+  const line=`<line class="ln" x1=${x0} y1=${base} x2=${w} y2=${base} />`;
+  const every=Math.ceil(vals.length/Math.floor(w/64))||1, last=vals.length-1;
+  const xs=labels.map((l,i)=>(i%every===0||i===last)?`<text class="xl${l===today?' tod':''}" x=${x0+i*step+2} y=${ht-4} font-size=9 text-anchor=middle>${l.slice(5)}</text>`:'').join('');
+  return `<svg width="100%" height=${ht} viewBox="0 0 ${w} ${ht}" role=img aria-label="Cost per day, last ${vals.length} days, peak ${f$(mx)} on ${pdate(peak(vals,labels))}">${line}${gl}${tk}${bars}${xs}</svg>`;
+}
+function mrows(k){
+  if(!k.models.length) return '<div class="empty mini">no requests in this window</div>';
+  const mc=k.models.reduce((s,m)=>s+m.cost,0)||1;
+  return k.models.map(m=>`<div class=mrow><span class=mm>${esc(m.model)}</span><span class=mb><i style="width:${Math.round(m.cost/mc*100)}%"></i></span><span class=mv>${m.requests} · $${m.cost.toFixed(4)}</span></div>`).join('');
 }
 function row(k){
   const op=open.has(k.key), ml=k.models.map(m=>m.model+m.requests+m.cost).join('|'),
@@ -141,11 +161,10 @@ function row(k){
     <td class="r num">${h(k.completion)}</td>
     <td class="r num">$${k.cost.toFixed(4)}</td>
     <td class=barcell><div class=track><div class=bar style="width:${Math.min(100,k.share*(k.cost>0?1:0))}%"></div></div>
-      <div class=share><span class=sv>${k.share}%</span><span class="err${k.errors?' on':''}"> · <b class=w>${k.errors||''} err</b></span></div></td>
+      <div class=share><span class=sv>${k.share}%</span><span class="err${k.errors?' on':''}\"> · <b class=w>${k.errors||''} err</b></span></div></td>
     <td class="r num lastc">${ago(k.last)}</td></tr>`;
-  return main+`<tr class="detail${op?' open':''}"><td colspan=7><div class=dx><div class=dxin><div class=inner>
-    <div><h3>top models</h3><div class=ml data-sg="${esc(ml)}">${k.models.length?k.models.map(m=>`<div class=mrow><span class=mm>${esc(m.model)}</span>
-      <span class=mv>${m.requests} · $${m.cost.toFixed(4)}</span></div>`).join(''):'<div class="empty mini">no requests</div>'}</div></div>
+  return main+`<tr class="detail${op?' open':''}\"><td colspan=7><div class=dx><div class=dxin><div class=inner">
+    <div><h3>top models</h3><div class=ml data-sg="${esc(ml)}">${mrows(k)}</div></div>
     <div><h3>cost · last 14 days</h3><div class=spk data-sg="${esc(sp)}">${spark(k.series.slice(-14),240,34,DAYS.slice(-14))}</div>
       <div class="share tk">tokens: ${h(k.prompt)} in / ${h(k.completion)} out</div></div>
   </div></div></div></td></tr>`;
@@ -172,15 +191,13 @@ function patchRow(k,tr){
 }
 function patchDetail(k,tr){
   const ml=tr.querySelector('.ml'), ms=k.models.map(m=>m.model+m.requests+m.cost).join('|');
-  if(ml.dataset.sg!==esc(ms)){ml.dataset.sg=esc(ms);
-    ml.innerHTML=k.models.length?k.models.map(m=>`<div class=mrow><span class=mm>${esc(m.model)}</span>
-      <span class=mv>${m.requests} · $${m.cost.toFixed(4)}</span></div>`).join(''):'<div class="empty mini">no requests</div>'}
+  if(ml.dataset.sg!==esc(ms)){ml.dataset.sg=esc(ms);ml.innerHTML=mrows(k)}
   const sp=tr.querySelector('.spk'), ss=k.series.slice(-14).join(',')+'|'+DAYS.slice(-14).join(',');
   if(sp.dataset.sg!==esc(ss)){sp.dataset.sg=esc(ss);sp.innerHTML=spark(k.series.slice(-14),240,34,DAYS.slice(-14))}
   const tk=tr.querySelector('.tk'), tv=`tokens: ${h(k.prompt)} in / ${h(k.completion)} out`;
   if(tk.textContent!==tv)tk.textContent=tv;
 }
-const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const esc=s=>String(s).replace(/[&<>\"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[c]));
 let lastVals=null;
 async function load(){
   const r=await fetch('/api/data?d='+d); const j=await r.json();
@@ -192,8 +209,11 @@ async function load(){
   const old=lastVals;lastVals=vs.map(v=>v[1]);
   $('#cards').innerHTML=vs.map(([a,b],i)=>`<div class=card><div class=lab>${a}</div><div class="val${old&&old[i]!==b?' f':''}">${b}</div></div>`).join('');
   requestAnimationFrame(()=>requestAnimationFrame(()=>{$('#cards').querySelectorAll('.val.f').forEach(v=>v.classList.remove('f'))}));
-  $('#chart').innerHTML=chart(j.daily_total.slice(-Math.min(d===1?2:d,30)),j.days.slice(-Math.min(d===1?2:d,30)));
-  const ks=j.keys, oldTrs=[...$('#body').querySelectorAll('tr.key')],
+  const W=Math.min(d,j.daily_total.length);
+  $('#chart').innerHTML=chart(j.daily_total.slice(-W),j.days.slice(-W),j.daily_requests.slice(-W));
+  const ks=j.keys;
+  if(!ks.length){$('#body').innerHTML='<tr><td colspan=7 class=empty>no keys in this window</td></tr>';return}
+  const oldTrs=[...$('#body').querySelectorAll('tr.key')],
     same=oldTrs.length===ks.length&&ks.every((k,i)=>oldTrs[i]&&oldTrs[i].dataset.k===k.key);
   if(same){
     ks.forEach((k,i)=>{const tr=oldTrs[i],det=tr.nextElementSibling,op=open.has(k.key);
@@ -219,7 +239,20 @@ document.addEventListener('click',e=>{
   const tr=e.target.closest('tr.key');if(tr)toggle(tr);
 });
 document.addEventListener('keydown',e=>{
+  if(e.repeat)return;
   if(e.target.closest&&e.target.closest('tr.key')&&(e.key==='Enter'||e.key===' ')){e.preventDefault();toggle(e.target.closest('tr.key'))}});
+addEventListener('mousemove',e=>{
+  const r=e.target.closest&&e.target.closest('rect.b[aria-label]');
+  if(!r){if(!tip.hidden)tip.hidden=true;return}
+  tip.textContent=r.getAttribute('aria-label');
+  tip.hidden=false;
+  const b=r.getBoundingClientRect(),tw=tip.offsetWidth,th=tip.offsetHeight;
+  let x=b.left+b.width/2-tw/2,y=b.top-th-6;
+  if(y<6)y=b.bottom+6;
+  if(x<4)x=4;if(x+tw>innerWidth-4)x=innerWidth-tw-4;
+  tip.style.left=x+'px';tip.style.top=y+'px';
+});
+document.addEventListener('mouseleave',()=>tip.hidden=true);
 document.addEventListener('pointerdown',e=>{
   const t=e.target.closest('#pills button,tr.key');if(t)t.classList.add('press')});
 const unpress=()=>document.querySelectorAll('.press').forEach(x=>x.classList.remove('press'));
