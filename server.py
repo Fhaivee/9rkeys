@@ -83,7 +83,11 @@ def payload(days):
         for v in rows.values():
             v["cost"] = round(v["cost"], 6)
         daily[r["dateKey"]] = rows
-        days_list.append(r["dateKey"])
+
+    # the axis must be continuous: a day with no rollup row still occupies its slot
+    d0 = window_start(days).date()
+    ndays = (datetime.now(timezone.utc).date() - d0).days + 1
+    days_list = [(d0 + timedelta(days=i)).isoformat() for i in range(ndays)]
 
     out = []
     for k, m in meta.items():
@@ -91,9 +95,9 @@ def payload(days):
         out.append(dict(key=k, masked=mask(k), **m, **u,
                         models=models.get(k, [])[:5],
                         series=[round(daily.get(d, {}).get(k, {}).get("cost", 0), 6) for d in days_list]))
-    total = sum(o["cost"] for o in out) or 1
+    total = sum(o["cost"] for o in out)
     for o in out:
-        o["share"] = round(100 * o["cost"] / total, 1)
+        o["share"] = round(100 * o["cost"] / total, 1) if total else 0.0
     out.sort(key=lambda x: (-x["cost"], x["name"].lower()))
 
     totals = dict(cost=round(total, 6),
