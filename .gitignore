@@ -1,0 +1,4 @@
+__pycache__/
+*.log
+wa.token
+alert-state.json

@@ -1,0 +1,9 @@
+# EXSALA HERMES MOD · powered by Gienetic
+# /etc/cron.d needs the user field before the command. Server TZ is UTC; WIB = UTC+7.
+SHELL=/bin/bash
+PATH=/usr/local/bin:/usr/bin:/bin
+
+# daily recap 08:00 WIB (01:00 UTC)
+0 1 * * * fhaive /home/fhaive/.config/9rkeys/recap.py >> /home/fhaive/.config/9rkeys/recap.log 2>&1
+# budget guard every 2h (silent unless a key crosses its daily limit)
+5 */2 * * * fhaive /home/fhaive/.config/9rkeys/recap.py --alerts >> /home/fhaive/.config/9rkeys/recap.log 2>&1
