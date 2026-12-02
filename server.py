@@ -26,7 +26,17 @@ def mask(k):
     return k if len(k) < 14 else f"{k[:6]}...{k[-4:]}"
 
 def iso(days):
-    return (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%S")
+    """Start of the window, floored to UTC midnight: "last N days including today".
+
+    usageDaily/series are whole-day buckets, so a precise timestamp cutoff made the
+    KPI totals disagree with the chart by however much of the boundary day it skipped.
+    """
+    return window_start(days).strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def window_start(days):
+    today = datetime.now(timezone.utc).date()
+    return datetime.combine(today - timedelta(days=int(days) - 1), datetime.min.time(), timezone.utc)
 
 def payload(days):
     c = con()
@@ -57,7 +67,9 @@ def payload(days):
 
     # daily series from the rollup table (cheap, 1 row/day)
     daily, days_list = {}, []
-    start = (datetime.now(timezone.utc) - timedelta(days=max(days, 30))).strftime("%Y-%m-%d")
+    # window must be exactly `days` whole UTC days, ending today — the same span the
+    # usageHistory cutoff covers after iso() floors it to midnight.
+    start = window_start(days).date().isoformat()
     for r in c.execute("select dateKey, data from usageDaily where dateKey >= ? order by dateKey", (start,)):
         d = json.loads(r["data"])
         rows = {}
