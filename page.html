@@ -33,23 +33,39 @@ tr.key{cursor:pointer}
 tr.key:hover td{background:color-mix(in srgb,var(--fg) 4%,var(--surface))}
 .nm{font-weight:500}
 .kk{font-family:ui-monospace,SFMono-Regular,monospace;font-size:11px;color:var(--muted);letter-spacing:.02em}
-.tag{font-size:10px;line-height:1.4;border:1px solid var(--border);color:var(--muted);border-radius:var(--r-sm);padding:0 var(--s1);margin-left:var(--s1);vertical-align:1px;white-space:nowrap}
-.tag.off{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 35%,var(--surface))}
-.tag.res{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 35%,var(--surface))}
+.tag{font-size:10px;line-height:1.4;border:1px solid var(--border);color:var(--muted);border-radius:var(--r-sm);padding:0 var(--s1);margin-left:var(--s1);vertical-align:1px;white-space:nowrap;display:none}
+.tag.on{display:inline}
+.tag.t1{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 35%,var(--surface))}
+.tag.t2{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 35%,var(--surface))}
+.allow{display:none}.allow.has{display:block}
+.err{display:none}.err.on{display:inline}
+.lastc{color:var(--muted)}
+.tk{margin-top:8px}
 .num{font-variant-numeric:tabular-nums}
 .barcell{width:26%;min-width:130px}
 .track{height:6px;background:var(--track);border-radius:3px;overflow:hidden}
 .bar{height:100%;background:var(--accent);border-radius:3px}
 .share{font-size:11px;line-height:1.2;color:var(--muted);margin-top:var(--s1);font-variant-numeric:tabular-nums}
 .spark{display:block}
-.detail{background:var(--surface-2);border:1px solid var(--border);border-top:0}
-.detail td{padding:0}
+.detail td{padding:0;background:var(--surface-2);border-bottom:0}
+.detail.open td{border-bottom:1px solid var(--border)}
+.detail.open:last-child td{border-bottom:0}
+.dx{display:block;height:0;overflow:hidden;transition:height 300ms cubic-bezier(.68,0,.28,1)}
+.detail.open .dx{transition-timing-function:cubic-bezier(.32,.72,0,1)}
 .inner{padding:var(--s4) var(--s4) var(--s5);display:grid;grid-template-columns:1fr 260px;gap:var(--s5)}
+.chev{display:inline-block;width:7px;height:7px;margin:0 var(--s2) 0 2px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(-45deg);vertical-align:1px;transition:transform 300ms cubic-bezier(.68,0,.28,1)}
+tr.key.open .chev{transform:rotate(45deg);transition-timing-function:cubic-bezier(.32,.72,0,1)}
+.pills button:active,.pills button.press{transform:scale(.985);background:color-mix(in srgb,var(--fg) 14%,var(--surface))}
+tr.key:active>td,tr.key.press>td{transform:scale(.985);background:color-mix(in srgb,var(--fg) 9%,var(--surface))}
+.pills button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+tr.key:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.val{transition:opacity .2s}.val.f{opacity:.3}
+.empty.mini{padding:8px;text-align:left}
 @media(max-width:720px){.inner{grid-template-columns:1fr}}
 /* phone: key + req + cost only, swipe not needed */
 @media(max-width:640px){table{min-width:0}
  th:nth-child(3),td:nth-child(3),th:nth-child(4),td:nth-child(4),th:nth-child(6),td:nth-child(6),th:nth-child(7),td:nth-child(7){display:none}
- .allow{display:none}.kk{font-size:10px;letter-spacing:.04em}
+ .allow.has{display:none}.kk{font-size:10px;letter-spacing:.04em}
  .barcell{width:auto;min-width:88px}td{padding:10px var(--s2)}th{padding:10px var(--s2)}
  .card{padding:var(--s3)}.card .val{font-size:19px}}
 .inner h3{font-size:11px;line-height:1.2;color:var(--muted);margin:0 0 var(--s2);text-transform:uppercase;letter-spacing:.05em;font-weight:500}
@@ -62,7 +78,9 @@ tr.key:hover td{background:color-mix(in srgb,var(--fg) 4%,var(--surface))}
 @media(min-width:641px){table{min-width:640px}}
 b.c{color:var(--accent)} b.w{color:var(--warn)}
 @media (prefers-reduced-transparency: reduce){header{background:var(--bg);-webkit-backdrop-filter:none;backdrop-filter:none;-webkit-mask-image:none;mask-image:none}}
-@media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important}}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important}
+.pills button.press,.pills button:active,tr.key.press>td,tr.key:active>td{transform:none!important}
+.val{transition:opacity 150ms!important}.val.f{opacity:.4}}
 </style></head><body><div class=wrap>
 <header>
   <div><h1>9router · usage per key</h1>
@@ -110,45 +128,103 @@ function chart(vals,labels){
   return `<svg width="100%" height=${ht} viewBox="0 0 ${w} ${ht}">${line}${bars}${xs}${top}</svg>`;
 }
 function row(k){
-  const pct=Math.min(100,k.share*(k.cost>0?1:0));
-  const main=`<tr class=key data-k="${k.key}">
-    <td><span class=nm>${esc(k.name)}</span>
-      ${k.active?'':'<span class="tag off">off</span>'}
-      ${k.restricted?'<span class="tag res">restricted</span>':''}
-      <div class=kk>${esc(k.masked)}</div>${k.allow.length?'<div class="kk allow">allow: '+esc(k.allow.join(', '))+'</div>':''}</td>
+  const op=open.has(k.key), ml=k.models.map(m=>m.model+m.requests+m.cost).join('|'),
+    sp=k.series.slice(-14).join(',')+'|'+DAYS.slice(-14).join(',');
+  const main=`<tr class="key${op?' open':''}" data-k="${esc(k.key)}" tabindex=0 role=button aria-expanded=${op}>
+    <td><span class=chev aria-hidden=true></span><span class=nm>${esc(k.name)}</span>
+      <span class="tag t1${k.active?'':' on'}">off</span>
+      <span class="tag t2${k.restricted?'':' on'}">restricted</span>
+      <div class=kk>${esc(k.masked)}</div>
+      <div class="kk allow${k.allow.length?' has':''}">${k.allow.length?'allow: '+esc(k.allow.join(', ')):''}</div></td>
     <td class="r num">${k.requests.toLocaleString()}</td>
     <td class="r num">${h(k.prompt)}</td>
     <td class="r num">${h(k.completion)}</td>
     <td class="r num">$${k.cost.toFixed(4)}</td>
-    <td class=barcell><div class=track><div class=bar style="width:${pct}%"></div></div>
-      <div class=share>${k.share}%${k.errors?' · <b class=w>'+k.errors+' err</b>':''}</div></td>
-    <td class="r num" style="color:var(--muted)">${ago(k.last)}</td></tr>`;
-  if(!open.has(k.key)) return main;
-  const models=k.models.length?k.models.map(m=>`<div class=mrow><span class=mm>${esc(m.model)}</span>
-    <span class=mv>${m.requests} · $${m.cost.toFixed(4)}</span></div>`).join(''):'<div class=empty style="padding:8px">no requests</div>';
-  return main+`<tr class=detail><td colspan=7><div class=inner>
-    <div><h3>top models</h3>${models}</div>
-    <div><h3>cost · last 14 days</h3>${spark(k.series.slice(-14),240,34,DAYS.slice(-14))}
-      <div class=share style="margin-top:8px">tokens: ${h(k.prompt)} in / ${h(k.completion)} out</div></div>
-  </div></td></tr>`;
+    <td class=barcell><div class=track><div class=bar style="width:${Math.min(100,k.share*(k.cost>0?1:0))}%"></div></div>
+      <div class=share><span class=sv>${k.share}%</span><span class="err${k.errors?' on':''}"> · <b class=w>${k.errors||''} err</b></span></div></td>
+    <td class="r num lastc">${ago(k.last)}</td></tr>`;
+  return main+`<tr class="detail${op?' open':''}"><td colspan=7><div class=dx><div class=dxin><div class=inner>
+    <div><h3>top models</h3><div class=ml data-sg="${esc(ml)}">${k.models.length?k.models.map(m=>`<div class=mrow><span class=mm>${esc(m.model)}</span>
+      <span class=mv>${m.requests} · $${m.cost.toFixed(4)}</span></div>`).join(''):'<div class="empty mini">no requests</div>'}</div></div>
+    <div><h3>cost · last 14 days</h3><div class=spk data-sg="${esc(sp)}">${spark(k.series.slice(-14),240,34,DAYS.slice(-14))}</div>
+      <div class="share tk">tokens: ${h(k.prompt)} in / ${h(k.completion)} out</div></div>
+  </div></div></div></td></tr>`;
+}
+function patchRow(k,tr){
+  const t=tr.children,[,nm,t1,t2,mk,al]=t[0].children;
+  nm.textContent=k.name;
+  t1.classList.toggle('on',!k.active);
+  t2.classList.toggle('on',!!k.restricted);
+  mk.textContent=k.masked;
+  al.classList.toggle('has',!!k.allow.length);
+  al.textContent=k.allow.length?'allow: '+k.allow.join(', '):'';
+  t[1].textContent=k.requests.toLocaleString();
+  t[2].textContent=h(k.prompt);
+  t[3].textContent=h(k.completion);
+  t[4].textContent='$'+k.cost.toFixed(4);
+  t[5].querySelector('.bar').style.width=Math.min(100,k.share*(k.cost>0?1:0))+'%';
+  const sh=t[5].querySelector('.share');
+  sh.querySelector('.sv').textContent=k.share+'%';
+  const er=sh.querySelector('.err');
+  er.classList.toggle('on',!!k.errors);
+  er.querySelector('b').textContent=(k.errors||'')+' err';
+  t[6].textContent=ago(k.last);
+}
+function patchDetail(k,tr){
+  const ml=tr.querySelector('.ml'), ms=k.models.map(m=>m.model+m.requests+m.cost).join('|');
+  if(ml.dataset.sg!==esc(ms)){ml.dataset.sg=esc(ms);
+    ml.innerHTML=k.models.length?k.models.map(m=>`<div class=mrow><span class=mm>${esc(m.model)}</span>
+      <span class=mv>${m.requests} · $${m.cost.toFixed(4)}</span></div>`).join(''):'<div class="empty mini">no requests</div>'}
+  const sp=tr.querySelector('.spk'), ss=k.series.slice(-14).join(',')+'|'+DAYS.slice(-14).join(',');
+  if(sp.dataset.sg!==esc(ss)){sp.dataset.sg=esc(ss);sp.innerHTML=spark(k.series.slice(-14),240,34,DAYS.slice(-14))}
+  const tk=tr.querySelector('.tk'), tv=`tokens: ${h(k.prompt)} in / ${h(k.completion)} out`;
+  if(tk.textContent!==tv)tk.textContent=tv;
 }
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let lastVals=null;
 async function load(){
   const r=await fetch('/api/data?d='+d); const j=await r.json();
   if(j.error){$('#body').innerHTML=`<tr><td colspan=7 class=empty>${esc(j.error)}</td></tr>`;return}
   const t=j.totals; DAYS=j.days;
   $('#meta').textContent=`last ${j.period}d · updated ${new Date(j.generated).toLocaleTimeString()} · auto-refresh 60s`;
-  $('#cards').innerHTML=[['total cost','$'+t.cost.toFixed(4)],['requests',t.requests.toLocaleString()],
-    ['tokens',h(t.prompt+t.completion)],['cost / request','$'+(t.requests?(t.cost/t.requests).toFixed(4):'0.0000')]].map(([a,b])=>`<div class=card><div class=lab>${a}</div><div class=val>${b}</div></div>`).join('');
-  const n=Math.min(j.days.length,j.daily_total.length);
+  const vs=[['total cost','$'+t.cost.toFixed(4)],['requests',t.requests.toLocaleString()],
+    ['tokens',h(t.prompt+t.completion)],['cost / request','$'+(t.requests?(t.cost/t.requests).toFixed(4):'0.0000')]];
+  const old=lastVals;lastVals=vs.map(v=>v[1]);
+  $('#cards').innerHTML=vs.map(([a,b],i)=>`<div class=card><div class=lab>${a}</div><div class="val${old&&old[i]!==b?' f':''}">${b}</div></div>`).join('');
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{$('#cards').querySelectorAll('.val.f').forEach(v=>v.classList.remove('f'))}));
   $('#chart').innerHTML=chart(j.daily_total.slice(-Math.min(d===1?2:d,30)),j.days.slice(-Math.min(d===1?2:d,30)));
-  $('#body').innerHTML=j.keys.map(row).join('');
+  const ks=j.keys, oldTrs=[...$('#body').querySelectorAll('tr.key')],
+    same=oldTrs.length===ks.length&&ks.every((k,i)=>oldTrs[i]&&oldTrs[i].dataset.k===k.key);
+  if(same){
+    ks.forEach((k,i)=>{const tr=oldTrs[i],det=tr.nextElementSibling,op=open.has(k.key);
+      patchRow(k,tr);patchDetail(k,det);
+      tr.classList.toggle('open',op);tr.setAttribute('aria-expanded',op);det.classList.toggle('open',op)});
+  }else $('#body').innerHTML=ks.map(row).join('');
+}
+function toggle(tr){
+  const k=tr.dataset.k,det=tr.nextElementSibling;if(!det)return;
+  const dx=det.querySelector('.dx'),op=!open.has(k);
+  if(op)open.add(k);else open.delete(k);
+  tr.classList.toggle('open',op);tr.setAttribute('aria-expanded',op);det.classList.toggle('open',op);
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches){dx.style.height=op?'auto':'0px';return}
+  if(dx._done){dx.removeEventListener('transitionend',dx._done);dx._done=null}
+  dx.style.height=Math.round(dx.getBoundingClientRect().height)+'px';void dx.offsetHeight;
+  dx.style.height=(op?dx.scrollHeight:0)+'px';
+  const done=e=>{if(e.propertyName!=='height')return;dx.removeEventListener('transitionend',done);dx._done=null;if(op)dx.style.height='auto'};
+  dx._done=done;dx.addEventListener('transitionend',done);
 }
 document.addEventListener('click',e=>{
   const p=e.target.closest('#pills button');
   if(p){d=+p.dataset.d;[...$('#pills').children].forEach(b=>b.classList.toggle('on',b===p));load();return}
-  const tr=e.target.closest('tr.key');
-  if(tr){const k=tr.dataset.k;open.has(k)?open.delete(k):open.add(k);load()}
+  const tr=e.target.closest('tr.key');if(tr)toggle(tr);
 });
+document.addEventListener('keydown',e=>{
+  if(e.target.closest&&e.target.closest('tr.key')&&(e.key==='Enter'||e.key===' ')){e.preventDefault();toggle(e.target.closest('tr.key'))}});
+document.addEventListener('pointerdown',e=>{
+  const t=e.target.closest('#pills button,tr.key');if(t)t.classList.add('press')});
+const unpress=()=>document.querySelectorAll('.press').forEach(x=>x.classList.remove('press'));
+document.addEventListener('pointerup',unpress);
+document.addEventListener('pointercancel',unpress);
+document.addEventListener('pointerleave',unpress,true);
 load(); setInterval(load,60000); addEventListener('resize',load);
 </script></body></html>
