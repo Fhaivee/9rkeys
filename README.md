@@ -85,6 +85,38 @@ recap.py --alerts --dry  # budget check only
 The guard only covers **today's** spend per key and stays silent unless a key
 crosses `alert_usd_per_day`. The daily digest goes out at 08:00 WIB.
 
+## Enforcing a quota (opt-in)
+
+9router has no budget column, so the only cap its schema can hold is
+`apiKeys.isActive`. `--enforce` flips it off once a key passes its token budget:
+
+```bash
+recap.py --enforce --dry   # show what would be disabled
+recap.py --enforce         # disable those keys + one WhatsApp ping
+```
+
+```json
+"budgets": {"Budi": 600000000, "Rina": 600000000},
+"budget_window": "month"
+```
+
+- Budgets are keyed by `apiKeys.name` and counted as `promptTokens + completionTokens`
+  since the start of the window (`month` = calendar month, `day` = local midnight).
+- A key that is not in `budgets` is never touched. An empty map means enforcement
+  is off, so a stale config can't disable anything.
+- Idempotent: a disabled key stops matching, so repeat runs stay silent. Re-enable
+  with `update apiKeys set isActive=1 where name='Budi'` (or the 9router UI) after
+  the window rolls over.
+- Block latency is the cron cadence (minutes), not per-request. For a hard 402 per
+  request you still need a proxy in front of `:20128`.
+
+`NINE_ROUTER_DB` overrides the DB path for all three entry points, which is what
+makes a second, per-tenant instance possible:
+
+```bash
+NINE_ROUTER_DB=/home/abil/.9router/db/data.sqlite server.py --port 9210
+```
+
 ## Changing the limits
 
 ```bash
@@ -94,8 +126,9 @@ sudo $EDITOR /etc/cron.d/9rkeys      # recap hour / guard cadence (server TZ is 
 
 ## Known limits
 
-- **It watches, it does not block.** 9router has no per-key budget field, so this
-  warns; enforcing would need a proxy returning 402 in front of `:20128`.
+- **It watches by default, and blocks softly if you ask.** `--enforce` flips
+  `isActive` per key (minutes of lag, needs a writable DB). Hard per-request 402
+  still needs a proxy in front of `:20128`.
 - `usageHistory` grows forever (~36k rows after 5 months). Past ~1M rows, switch
   the CLI and `payload()` to read only `usageDaily`.
 - Key names come from `apiKeys.name`; the masked key joins on the DB string.

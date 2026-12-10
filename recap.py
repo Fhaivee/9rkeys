@@ -19,7 +19,7 @@ HOME = os.path.dirname(os.path.dirname(BASE))  # ~/.config/9rkeys -> ~
 CFG = os.path.join(BASE, "config.json")
 TOKEN = os.path.join(BASE, "wa.token")
 STATE = os.path.join(BASE, "alert-state.json")
-DB = os.path.join(HOME, ".9router/db/data.sqlite")
+DB = os.environ.get("NINE_ROUTER_DB") or os.path.join(HOME, ".9router/db/data.sqlite")
 BRIDGE = "http://127.0.0.1:3095/send"
 
 
@@ -30,6 +30,10 @@ def cfg():
     c.setdefault("owner", os.environ.get("WA_OWNER", "628XXXXXXXXXX@s.whatsapp.net"))
     c.setdefault("alert_usd_per_day", 0.25)
     c.setdefault("dashboard", "")
+    # --enforce: {"<apiKeys.name>": <tokens>} for the current budget_window ("month" | "day").
+    # Empty map = enforcement off, so an old config can never disable a key.
+    c.setdefault("budgets", {})
+    c.setdefault("budget_window", "month")
     return c
 
 
@@ -148,6 +152,58 @@ def alerts():
     return "\n".join(L)
 
 
+def window_start(kind):
+    now = datetime.now().astimezone()
+    if kind == "day":
+        return now.replace(hour=0, minute=0, second=0, microsecond=0)
+    return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+
+
+def enforce(dry=False):
+    """Soft cap: flip isActive=0 for keys past their token budget.
+
+    9router has no budget column, so flipping isActive is the only enforcement
+    its schema can hold without a 402 proxy in front of :20128. This is the one
+    path that opens the DB writable; every other reader stays mode=ro.
+    Idempotent: a disabled key stops matching, so repeat runs stay silent until
+    the window rolls over and someone re-enables the key.
+    """
+    c = cfg()
+    budgets = {k: int(v) for k, v in (c["budgets"] or {}).items()}
+    if not budgets:
+        return None
+    since = window_start(c["budget_window"]).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+    d = sqlite3.connect(DB, timeout=10)  # rw: single-row flips only, never a schema change
+    d.row_factory = sqlite3.Row
+    used = {r["k"]: r["tok"] or 0 for r in d.execute(
+        "select apiKey k, sum(promptTokens+completionTokens) tok from usageHistory "
+        "where timestamp>=? group by apiKey", (since,))}
+    hit = []
+    for r in d.execute("select key, name, isActive from apiKeys"):
+        name = r["name"] or "unnamed"
+        if name not in budgets or not r["isActive"]:
+            continue
+        got = used.get(r["key"], 0)
+        if got < budgets[name]:
+            continue
+        hit.append((name, got, budgets[name]))
+        if not dry:
+            d.execute("update apiKeys set isActive=0 where key=?", (r["key"],))
+    if not dry:
+        d.commit()
+    d.close()
+    if not hit:
+        return None
+    hit.sort(key=lambda x: -x[1])
+    L = [f"🛑 *9router quota enforce* · {datetime.now():%H:%M} · {c['budget_window']}",
+         ("key lewat budget, isActive dimatikan:" if not dry
+          else "key lewat budget, dry run (tidak diubah):"), ""]
+    L += [f"• {n} — {tok(u)} / {tok(b)} tok" for n, u, b in hit]
+    if c["dashboard"]:
+        L += ["", c["dashboard"]]
+    return "\n".join(L)
+
+
 def send(text):
     body = json.dumps({"chatId": cfg()["owner"], "message": text}).encode()
     req = urllib.request.Request(BRIDGE, data=body, method="POST", headers={
@@ -158,6 +214,14 @@ def send(text):
 
 
 if __name__ == "__main__":
+    if "--enforce" in sys.argv:
+        dry = "--dry" in sys.argv
+        msg = enforce(dry)
+        if msg is None:
+            print("no key over budget"); sys.exit(0)
+        if dry:
+            print(msg); sys.exit(0)
+        print(*send(msg)); sys.exit(0)
     msg = alerts() if "--alerts" in sys.argv else digest()
     if msg is None:
         print("no alert"); sys.exit(0)

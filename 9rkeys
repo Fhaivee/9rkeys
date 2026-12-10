@@ -10,7 +10,8 @@
 import argparse, json, os, sqlite3, sys
 from datetime import datetime, timedelta, timezone
 
-DB = os.path.expanduser("~/.9router/db/data.sqlite")
+DB = (os.environ.get("NINE_ROUTER_DB")
+      or os.path.expanduser("~/.9router/db/data.sqlite"))
 OK = ("ok", "success")
 
 
