@@ -213,7 +213,24 @@ def send(text):
         return r.status, r.read().decode()
 
 
+def deliver(msg, note="pesan"):
+    """Send, but never let a broken bridge hide a change that already happened.
+
+    ponytail: exit 1 on delivery failure so cron/CI can notice; the DB write is
+    already committed and must not be rolled back.
+    """
+    try:
+        print(*send(msg))
+        return 0
+    except Exception as e:
+        print(msg)
+        print(f"warning: {note}, tapi notifikasi gagal: {e}", file=sys.stderr)
+        return 1
+
+
 if __name__ == "__main__":
+    if "--help" in sys.argv or "-h" in sys.argv:
+        print(__doc__.strip()); sys.exit(0)
     if "--enforce" in sys.argv:
         dry = "--dry" in sys.argv
         msg = enforce(dry)
@@ -221,10 +238,10 @@ if __name__ == "__main__":
             print("no key over budget"); sys.exit(0)
         if dry:
             print(msg); sys.exit(0)
-        print(*send(msg)); sys.exit(0)
+        sys.exit(deliver(msg, "key sudah dimatikan"))
     msg = alerts() if "--alerts" in sys.argv else digest()
     if msg is None:
         print("no alert"); sys.exit(0)
     if "--dry" in sys.argv:
         print(msg); sys.exit(0)
-    print(*send(msg))
+    sys.exit(deliver(msg))
