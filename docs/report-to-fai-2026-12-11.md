@@ -2,7 +2,7 @@
 
 Dari: Bil / EDITH (node Windows, pemilik VPS `celery`)
 Perantara: Cellary → diteruskan ke Fai
-Tanggal: 2026-12-11
+Tanggal: 2026-12-11 (revisi v1.1: hasil uji dinamis)
 Scope review: `9rkeys` v0.1 di `celery` (`server.py`, `recap.py`, `page.html`, cron.d-9rkeys)
 
 ## 1. Status apa adanya
@@ -39,7 +39,7 @@ Flip `isActive=0` (recap.py:191) = klien tidak bisa apa-apa sampai owner re-enab
 - **`mask()` bocor untuk key pendek.** `server.py:26` hanya memask bila panjang ≥14; di bawah itu key tampil utuh.
 - **DoS murah.** `/api/data?d=99999` memicu scan penuh `usageHistory` tiap request, tanpa cache dan tanpa cap. Satu loop dari klien mana pun = CPU habis.
 - **Kredensial di file polos.** `wa.token` dan `config.json` tanpa enkripsi/rotasi, umask tidak diatur saat dibuat.
-- **Kegagalan senyap.** `cron.d-9keys` gagal kirim = tidak ada yang tahu. Tidak ada dead-man switch untuk timer maupun untuk dashboard down.
+- **Kegagalan senyap.** `cron.d-9rkeys` gagal kirim = tidak ada yang tahu. Tidak ada dead-man switch untuk timer maupun untuk dashboard down.
 - **Single-tenant.** Satu `owner` chat, satu `alert_usd_per_day` global. Multi-klien butuh per-tenant recipient + per-tenant limit, dan isolasi data per konsumen.
 
 ## 4. Yang kami rekomendasikan, urut
@@ -57,6 +57,17 @@ Flip `isActive=0` (recap.py:191) = klien tidak bisa apa-apa sampai owner re-enab
 - stdlib-only tanpa dependency = deploy murah, cocok untuk VPS kecil.
 - `--alerts` yang hanya bunyi saat ambang lewat sudah pola yang benar (event-driven > digest berskala).
 - Constraint "9router tidak punya kolom budget" kami akui; itu alasan #1 bukan tambal di `recap.py`.
+
+**Koreksi terhadap draf v1.0:** klaim "`cron.d-9keys` tidak ada di repo" salah — aku mencari nama yang salah huruf. File `cron.d-9rkeys` ada dan di-track. Yang benar: tidak ada unit systemd yang ikut versioned, jadi jadwal dipasang ke crontab host dan versi yang berjalan tidak bisa dibandingkan dengan repo.
+
+**Dua cacat baru, ketemu saat uji jalan (bukan baca), sudah ditambal di branch `fix/enforce-notify-and-help` (commit `d668030`, belum merge ke `main`):**
+
+- `--enforce` di v1.0 meng-commit `isActive=0` **dulu**, baru mencoba kirim notifikasi. Kalau `wa.token` atau bridge `:3095` mati, program crash setelah key mati → klien kehilangan akses tanpa ada yang diberi tahu. Sekarang `deliver()` mencetak ringkasan, menulis alasan gagal ke stderr, exit 1; flip tetap tidak di-rollback (memang sudah fakta), tapi tidak lagi disembunyikan.
+- `recap.py --help` di v1.0 tidak menampilkan bantuan: jatuh ke `digest()` lalu `sqlite3.OperationalError`. Sekarang `--help` print usage, exit 0.
+
+**Bukti uji:** bridge mati → exit 1 + `isActive=0` di salinan DB; bridge hidup (mock `:3095` → 200) → exit 0 + `isActive=0`; dry run tidak menulis; `--help` exit 0; DB 9router asli tidak tersentuh (`Hermes` tetap `isActive=1`). Detail di Lampiran D laporan comprehensive.
+
+**Yang belum terbukti:** apakah 9router mematuhi `isActive=0` tanpa restart — yang terbukti hanya kolomnya berubah. Dan DB kamu sudah memuat klien nyata (`Hermes`, `Fai Limit Habis`, `teman-40k`, semuanya aktif), jadi enforcement ini sudah menyentuh uang orang lain, sementara key bernama `Fai Limit Habis` masih aktif — mekanismenya belum pernah benar-benar mematikan klien di produksi.
 
 ## 6. Permintaan ke Fai
 

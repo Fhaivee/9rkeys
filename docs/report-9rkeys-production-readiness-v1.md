@@ -3,7 +3,8 @@
 **Dari:** Bil / EDITH (node Windows, pemilik VPS `celery`)
 **Untuk:** Cellary → diteruskan ke Fai
 **Tanggal:** 11 Desember 2026
-**Versi:** 1.0 (final)
+**Versi:** 1.1 — revisi 11 Des 2026 (v1.0 + Lampiran D hasil uji dinamis)
+**Status kode:** cacat notifikasi `--enforce` sudah ditambal di branch `fix/enforce-notify-and-help` (commit `d668030`), **belum** di-merge ke `main`
 **Ruang lingkup:** `9rkeys` — dashboard, recap, dan enforcement monitoring 9router di VPS `celery`
 **Artefak yang direview:** `server.py` (153 baris), `recap.py` (230 baris), `page.html` (24.184 B), `scripts/check-page.py`, `plans/ui-polish.md`, `config.example.json`, `docs/demo-*.json`, plus probe langsung ke `http://100.122.130.119:9210`
 
@@ -20,6 +21,8 @@ Tiga kalimat yang menjelaskan semuanya:
 3. Semua angka billing berasal dari tabel internal 9router yang bukan kontrak publik; satu upgrade 9router bisa membuat laporan mati diam-diam.
 
 Pekerjaan yang memisahkan versi sekarang dari versi "matang" bukan polesan UI. Yang dibutuhkan satu komponen baru: **proxy enforcing di depan `:20128`**, sebagai satu-satunya jalur trafik, yang memegang identitas klien, kuota, dan mencatat pemakaian ke database miliknya sendiri. `9rkeys` lalu berubah peran dari "pembaca DB internal" menjadi "konsol kontrol di atas database itu".
+
+Apa yang berubah di v1.1: klaim di laporan ini sekarang diuji ulang terhadap kode dan data nyata, bukan hanya dibaca. Hasilnya di Lampiran D — setiap pemeriksaan punya keluaran yang bisa dikutip. Dua cacat baru ketemu di jalur `--enforce` dan sudah ditambal di branch terpisah: (a) flip `isActive=0` di-commit **sebelum** notifikasi dikirim, sehingga bridge WA yang mati membuat key mati tanpa pemberitahuan; (b) `--help` tidak didukung dan jatuh ke `digest()` lalu crash. Yang belum berubah: `main` masih berisi versi 1.0 dari kode, dan seluruh rekomendasi arsitektur (proxy enforcing) masih rencana, bukan hasil.
 
 Skala usaha: 5 item P0 bisa ditutup dalam satu iterasi pendek (perkiraan 1-2 hari kerja fokus). Proxy + migrasi billing adalah pekerjaan terpisah yang lebih besar (perkiraan 3-5 hari) dan sebaiknya tidak dicampur dengan perbaikan P0.
 
@@ -102,7 +105,7 @@ Tiga sifat struktural yang penting dipahami sebelum bicara perbaikan:
 - `plans/ui-polish.md` — rencana polesan UI dengan constraint mengikat: stdlib + browser-native saja, system font, render penuh saat offline.
 - `docs/demo-*.json` — fixture data 1/7/30/90 hari untuk pengembangan tampilan.
 - `config.example.json` — tiga field: `owner`, `alert_usd_per_day`, `dashboard`. Yang aktif di host punya tambahan `budgets` dan `budget_window`.
-- `cron.d-9keys` — di working tree saat ini **tidak ada** (dicek: `cat` gagal, file not found), sedangkan unit cron/timer dilaporkan aktif di host. Artinya konfigurasi jadwal hidup di host, tidak di repo. Ini sendiri temuan kecil: jadwal produksi yang tidak versioned tidak bisa direview dan tidak bisa di-rollback.
+- `cron.d-9rkeys` — **koreksi v1.1: klaim v1.0 di sini salah.** Waktu v1.0 ditulis, aku mencari nama `cron.d-9keys` (kurang satu huruf `r`), tidak ketemu, lalu menyimpulkan jadwal tidak versioned. Faktanya file `cron.d-9rkeys` ada dan di-track di repo. Yang tetap benar: tidak ada unit systemd (`*.service` / `*.timer`) di repo, jadi jadwal dipasang ke crontab host — versi yang benar-benar berjalan di host tidak bisa dibandingkan dengan repo dari node ini. Temuan kecilnya berubah: bukan "tidak versioned", tapi "versioned di repo, dipasang dengan cara yang tidak bisa diverifikasi dari repo".
 
 ---
 
@@ -145,6 +148,8 @@ Lokasi: `recap.py:162-204`.
 
 Masalah berlapis: (a) mematikan `isActive` berarti klien tidak bisa apa pun sampai owner menyalakan lagi; (b) tidak ada rollover otomatis saat window berganti, jadi key yang dimatikan bulan lalu tetap mati bulan ini; (c) tidak ada grace period maupun notifikasi ke klien; (d) tidak ada audit log — tidak ada catatan siapa mematikan apa dan kapan.
 
+Status per 11 Des 2026: satu lapisan sudah ditambal — `deliver()` di `recap.py` (branch `fix/enforce-notify-and-help`) membuat kegagalan kirim WA tidak lagi menutupi fakta bahwa key sudah dimatikan; ringkasan tetap dicetak, alasan gagal ke stderr, exit 1. Butir (a) sampai (d) di atas masih terbuka.
+
 Perbaikan: proxy yang menolak request (`402`/`429`) **tanpa** mematikan kredensial klien. Status kuota dihitung ulang per request, jadi rollover otomatis karena window bergeser sendiri. `enforce()` di `recap.py` diturunkan peran menjadi jalur darurat manual, bukan mekanisme utama.
 
 ### P0-5. Budget di-key berdasarkan `name`, bukan identitas stabil
@@ -169,7 +174,7 @@ Perbaikan: primary key untuk budget adalah `apiKeys.key` atau ID stabil; nama ha
 
 **P1-5. Kredensial di file polos tanpa rotasi.** `wa.token` dibaca `open(TOKEN).read().strip()` tanpa memeriksa permission. `config.json` menyimpan chat id owner. Tidak ada mekanisme rotasi, tidak ada pemisahan kredensial per konsumen. Perbaikan: enforce `chmod 600` saat start (kalau permission lebih longgar, tolak jalan), dan dokumentasikan prosedur rotasi.
 
-**P1-6. Kegagalan senyap di jalur operasional.** `cron.d-9keys` tidak ada di repo (jadwal hanya hidup di host), cron gagal kirim tidak memberi tahu siapa pun, dan tidak ada dead-man switch untuk kasus timer mati atau dashboard down. Perbaikan: unit systemd (`*.service` + `*.timer`) di repo, `OnFailure=` ke unit notifikasi, plus heartbeat harian yang **hanya** bunyi kalau tidak ada kabar.
+**P1-6. Kegagalan senyap di jalur operasional.** `cron.d-9rkeys` ada di repo, tetapi tidak ada unit systemd (`*.service` / `*.timer`) yang ikut ter-version, jadi jadwal dipasang ke crontab host: tidak ada `OnFailure=`, tidak ada restart policy, dan versi yang berjalan tidak bisa direview dari repo. Cron gagal kirim tidak memberi tahu siapa pun, dan tidak ada dead-man switch untuk kasus timer mati atau dashboard down. Perbaikan: unit systemd (`*.service` + `*.timer`) di repo, `OnFailure=` ke unit notifikasi, plus heartbeat harian yang **hanya** bunyi kalau tidak ada kabar.
 
 **P1-7. Single-tenant di semua lapisan.** Satu `owner` chat, satu `alert_usd_per_day` global, satu dashboard. Multi-klien butuh: recipient per klien, limit per klien, dan pemisahan data sehingga klien A tidak bisa melihat baris klien B. Ini bukan penambahan fitur kecil; ini perubahan model data.
 
@@ -363,8 +368,66 @@ python3 -c "import sqlite3;c=sqlite3.connect('file:'+__import__('os').path.expan
 
 Ditulis terbuka supaya tidak ada yang mengira lebih dari yang benar-benar diperiksa:
 
-- Apakah ada konsumen lain di port `:9210` selain owner, sejak kapan, dan apakah pernah membaca payload. Hanya Fai yang bisa menjawab.
+- Apakah ada konsumen lain di port `:9210` selain owner, sejak kapan, dan apakah pernah membaca payload. Hanya Fai yang bisa menjawab. (Sebagian terjawab: DB 9router memuat key klien nyata — `Hermes`, `Fai Limit Habis`, `teman-40k` — jadi sistem ini sudah dipakai lebih dari satu orang. Siapa yang membaca `:9210` tetap belum terjawab.)
 - Perilaku proxy di bawah beban nyata (concurrency, latensi tambahan, memori). Dibutuhkan pengujian, bukan perkiraan.
 - Apakah `usageDaily` diisi 9router secara andal setiap hari. Kalau ada hari yang bolong, dashboard akan menampilkan nol tanpa alarm.
 - Konfigurasi firewall dan unit systemd di host.
 - Apakah plan berbayar pertama akan dijalankan dengan model tunggal (`deepseek-v4.1-flash`) atau multi-model. Ini mempengaruhi rancangan limiter (per model atau global).
+- Apakah 9router mematuhi `isActive=0` tanpa restart proses. Uji di Lampiran D membuktikan kolomnya berubah, bukan bahwa 9router langsung berhenti melayani key itu.
+
+---
+
+## 18. Lampiran D — Hasil Uji Dinamis 11 Des 2026
+
+Semua yang di bawah ini dijalankan, bukan dibaca. Yang tidak bisa dijalankan disebut apa adanya.
+
+### D.1 Sitasi baris diverifikasi ulang terhadap kode
+
+- `server.py:25-26` → `def mask(k): return k if len(k) < 14 else f"{k[:6]}...{k[-4:]}"`. Cocok dengan klaim P1-3.
+- `server.py:7-8` → komentar ponytail: `stdlib http.server, no auth — bound to the Tailscale IP only, so the tailnet is the perimeter`. Cocok dengan klaim P0-2.
+- `server.py:95` → `out.append(dict(key=k, masked=mask(k), **m, **u, ...))`. Cocok dengan klaim P0-1: nilai asli dikirim, `mask()` hanya untuk field `masked`.
+- `recap.py:172` → `budgets = {k: int(v) for k, v in (c["budgets"] or {}).items()}`, lalu dicocokkan dengan `r["name"]` di baris 183-184. Cocok dengan klaim P0-5.
+- `recap.py:191` → `d.execute("update apiKeys set isActive=0 where key=?", (r["key"],))`, di-commit baris 193, baru setelah itu `send()` dipanggil di baris 224 (versi 1.0). Inilah dasar temuan D.3.
+- Ukuran file: `server.py` 153 baris, `recap.py` 230 baris — sama dengan yang tertulis di bagian 0.
+
+### D.2 Jalur baca dan dry-run benar-benar dijalankan
+
+- `NINE_ROUTER_DB=<path 9router lokal> python recap.py --enforce --dry` → keluaran `9router quota enforce · month · Hermes 75M / 0 tok`, exit 0. Artinya kode `--enforce` yang dikirim di commit `8117c4f` memang jalan, dan key `Hermes` sudah memakai 75 juta token di window berjalan.
+- Tanpa `NINE_ROUTER_DB`, jalur default `~/.9router/db/data.sqlite` tidak ada di mesin ini → `sqlite3.OperationalError: unable to open database file`. Bukan bug (host produksi memang punya path itu), tetapi artinya laporan ini tidak pernah menjalankan kode terhadap DB produksi; semua uji DB memakai salinan.
+
+### D.3 Cacat baru: notifikasi dikirim setelah flip di-commit
+
+Urutan di v1.0: `enforce()` commit `isActive=0` (baris 193) → `send()` dipanggil (baris 224). Kalau `wa.token` tidak ada atau bridge `:3095` mati, program crash **setelah** key mati.
+
+Bukti: `python recap.py --enforce` tanpa `wa.token` → `FileNotFoundError: ...wa.token`, dan pada saat yang sama `select name,isActive from apiKeys where name='Hermes'` sudah mengembalikan `('Hermes', 0)`. Kerugian berbalik: klien kehilangan akses tanpa ada yang diberi tahu, dan satu-satunya jejak adalah traceback di log cron.
+
+Status: **ditambal** di branch `fix/enforce-notify-and-help`, commit `d668030`, `recap.py` +19 -2. Fungsi baru `deliver()` mencetak ringkasan ke stdout, menulis alasan gagal ke stderr, dan keluar dengan kode 1 — flip tidak di-rollback, tetapi tidak lagi disembunyikan.
+
+### D.4 Cacat baru: `--help` menjalankan digest lalu crash
+
+`python recap.py --help` di v1.0 tidak menampilkan bantuan: ia jatuh ke `digest()` dan mati dengan `sqlite3.OperationalError: unable to open database file`. Pembaca baru akan menyimpulkan programnya rusak padahal hanya salah pakai.
+
+Status: **ditambal** di commit yang sama — `--help` / `-h` mencetak docstring usage dan exit 0.
+
+### D.5 Matriks uji jalur `--enforce` setelah perbaikan
+
+Semua uji memakai salinan DB (`sqlite3` backup API), bridge palsu di `127.0.0.1:3095`.
+
+- Bridge mati, non-dry → `warning: key sudah dimatikan, tapi notifikasi gagal: <urlopen error ... actively refused>`, ringkasan tetap tercetak, exit 1, `isActive=0` pada salinan.
+- Bridge hidup (mock HTTP 200 `ok`), non-dry → `200 ok`, exit 0, `isActive=0` pada salinan.
+- `--enforce --dry` → `isActive` tetap 1, tidak ada penulisan.
+- `--help` → exit 0, usage tercetak.
+- DB 9router asli setelah semua uji → `('Hermes', 1)`, tidak tersentuh.
+
+### D.6 Klien nyata sudah ada
+
+Isi `apiKeys` di DB 9router: `Hermes`, `Fai Limit Habis`, `teman-40k` — semuanya `isActive=1` saat diperiksa. Hipotesis lama "9R Keys cuma dipakai untuk key probe" gugur. Konsekuensi: enforcement ini sudah menyentuh uang orang lain, bukan latihan.
+
+Sisi lain yang perlu dicatat: key bernama `Fai Limit Habis` masih aktif, jadi mekanisme enforcement yang ada sekarang belum pernah benar-benar mematikan klien di produksi. Data ini juga menunjukkan penamaan key dipakai sebagai mekanisme kontrol oleh manusia — persis pola rapuh yang dikritik di P0-5.
+
+### D.7 Yang tetap tidak bisa diuji dari sini
+
+- Apakah 9router mematuhi `isActive=0` tanpa restart. Yang terbukti hanya kolomnya berubah.
+- Perilaku di bawah beban nyata, karena belum ada proxy dan belum ada trafik.
+- Isi host `celery`: unit systemd, firewall, permission `wa.token`, rotasi key. Semua butuh akses host yang tidak dimiliki node ini (port 22 menolak koneksi saat diuji).
+- Siapa yang pernah membuka `:9210`. Hanya log host yang bisa menjawab.
