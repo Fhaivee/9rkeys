@@ -120,7 +120,7 @@ NINE_ROUTER_DB=/home/abil/.9router/db/data.sqlite server.py --port 9210
 ## Changing the limits
 
 ```bash
-$EDITOR config.json                  # alert_usd_per_day
+$EDITOR config.json                  # alert_usd_per_day, budgets {name: tokens}, budget_window
 sudo $EDITOR /etc/cron.d/9rkeys      # recap hour / guard cadence (server TZ is UTC)
 ```
 

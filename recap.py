@@ -204,13 +204,52 @@ def enforce(dry=False):
     return "\n".join(L)
 
 
-def send(text):
-    body = json.dumps({"chatId": cfg()["owner"], "message": text}).encode()
+def live_token():
+    """Token as the running bridge actually sees it (it rotates on bridge restart)."""
+    import glob
+    for env in glob.glob("/proc/[0-9]*/environ"):
+        try:
+            for kv in open(env, "rb").read().split(b"\0"):
+                if kv.startswith(b"HERMES_WHATSAPP_BRIDGE_TOKEN="):
+                    return kv.split(b"=", 1)[1].decode()
+        except OSError:
+            continue
+    return None
+
+
+def token():
+    """wa.token, but self-heals from the bridge process env when stale."""
+    try:
+        t = open(TOKEN).read().strip()
+    except OSError:
+        t = ""
+    if not t:
+        t = live_token() or ""
+        if t:
+            open(TOKEN, "w").write(t)
+    return t
+
+
+def _post(t, body):
     req = urllib.request.Request(BRIDGE, data=body, method="POST", headers={
-        "Authorization": "Bearer " + open(TOKEN).read().strip(),
-        "Content-Type": "application/json"})
+        "Authorization": "Bearer " + t, "Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=20) as r:
         return r.status, r.read().decode()
+
+
+def send(text):
+    body = json.dumps({"chatId": cfg()["owner"], "message": text}).encode()
+    t = token()
+    try:
+        return _post(t, body)
+    except urllib.error.HTTPError as e:
+        if e.code != 401:
+            raise
+        fresh = live_token()
+        if not fresh or fresh == t:
+            raise
+        open(TOKEN, "w").write(fresh)  # heal the stale file for next run
+        return _post(fresh, body)
 
 
 def deliver(msg, note="pesan"):
